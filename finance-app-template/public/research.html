@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#000000">
+<title>Stock research</title>
+<style>
+:root{--bg:#000;--card:#0c0c0e;--tx:#f4f4f5;--mu:#8b8b93;--bd:#222226;--ac:#4f8cff;--up:#34d399;--dn:#f87171;color-scheme:dark}
+:root[data-theme="light"]{--bg:#f5f6f8;--card:#fff;--tx:#14181f;--mu:#667085;--bd:#e4e7ec;--ac:#2563eb;--up:#16a34a;--dn:#dc2626;color-scheme:light}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.w{max-width:1000px;margin:0 auto;padding:16px}header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}h1{font-size:20px;margin:0}
+.b{border:1px solid var(--bd);background:var(--card);color:var(--tx);padding:8px 14px;border-radius:8px;cursor:pointer;font:inherit;text-decoration:none}.b.p,.b.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+input,textarea{background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:8px;padding:8px;font:inherit;min-width:0}
+.c{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-top:14px}.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:14px}
+.k{color:var(--mu);font-size:12px;text-transform:uppercase;letter-spacing:.04em}.v{font-size:20px;font-weight:650;margin-top:4px}.up{color:var(--up)}.dn{color:var(--dn)}.m{color:var(--mu);font-size:13px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}a.n{color:var(--tx);text-decoration:none}a.n:hover{color:var(--ac)}.it{padding:8px 0;border-bottom:1px solid var(--bd)}textarea{width:100%;min-height:120px;margin-top:8px}
+.score{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-top:10px}
+.score .item{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:8px}
+.score .lab{font-size:11px;color:var(--mu);text-transform:uppercase;letter-spacing:.03em;margin-bottom:4px}
+.score .val{font-size:16px;font-weight:600;font-family:ui-monospace,monospace}
+.score .badge{display:inline-block;font-size:10px;padding:1px 6px;border-radius:4px;margin-top:4px;float:right}
+.score .pass{background:var(--up);color:#000}
+.score .warn{background:#fbbf24;color:#000}
+.score .fail{background:var(--dn);color:#fff}
+.score .na{background:#4b5563;color:#fff}
+.score .hdr{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.score .hdr .lab{float:none;margin:0}
+</style></head><body><div class="w">
+<header><h1>Stock research</h1><div class="row"><a class="b" href="/">← Tracker</a><button class="b" id="th">Theme</button></div></header>
+<div class="c"><form id="f" class="row"><input id="sym" list="hl" placeholder="NSE symbol, e.g. INFY" required style="flex:1 1 220px"><datalist id="hl"></datalist><button class="b p">Research</button></form><div id="msg" class="m" style="margin-top:8px"></div></div>
+<div id="out" style="display:none">
+ <div class="g" id="kp"></div>
+ <div class="c"><div class="row" style="justify-content:space-between"><div><div class="k" id="nm"></div></div><div class="row" id="rg"></div></div><div id="ch"></div><div class="m" id="rt"></div></div>
+ <div class="c"><div class="hdr"><div class="lab">Fundamental scorecard · screener.in</div><div class="m" id="fsrc"></div></div><div class="score" id="score"></div><div class="m" id="ferr" style="margin-top:6px"></div></div>
+ <div class="c" id="pos" style="display:none"></div>
+ <div class="c"><div class="k">Latest news</div><div id="news"></div></div>
+ <div class="c"><div class="k">My notes</div><textarea id="nt" placeholder="Why I like it, what to watch, targets…"></textarea><div class="m" id="ns"></div></div>
+</div></div>
+<script>
+const $=id=>document.getElementById(id),f0=(n,d=2)=>n==null?'–':Number(n).toLocaleString('en-IN',{maximumFractionDigits:d,minimumFractionDigits:d}),f=n=>'₹'+Number(n).toLocaleString('en-IN',{maximumFractionDigits:0});
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const cls=n=>n>=0?'up':'dn';let cur='',range='1y',state=null,nt=null;
+const setTheme=t=>{document.documentElement.dataset.theme=t;try{localStorage.setItem('fin_theme',t)}catch(e){}$('th').textContent=t==='light'?'🌙 Black theme':'☀️ Light theme'};
+let t0='dark';try{t0=localStorage.getItem('fin_theme')||'dark'}catch(e){}setTheme(t0==='light'?'light':'dark');$('th').onclick=()=>setTheme(document.documentElement.dataset.theme==='light'?'dark':'light');
+fetch('/api/state').then(r=>r.ok?r.json():null).then(s=>{state=s;if(s)$('hl').innerHTML=s.hold.map(h=>`<option value="${esc(h.s)}">`).join('')}).catch(()=>{});
+function chart(s){if(s.length<2)return'<p class="m">Not enough data.</p>';const W=700,H=240,P=28,xs=s.map(p=>p.t),ys=s.map(p=>p.c),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),X=t=>P+(t-x0)/(x1-x0||1)*(W-2*P),Y=c=>H-P-(c-y0)/(y1-y0||1)*(H-2*P);
+ const d=s.map((p,i)=>(i?'L':'M')+X(p.t).toFixed(1)+' '+Y(p.c).toFixed(1)).join(''),col=ys[ys.length-1]>=ys[0]?'var(--up)':'var(--dn)',mo=t=>new Date(t).toLocaleDateString('en-IN',{month:'short',year:'2-digit'});
+ return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto"><path d="${d}" fill="none" stroke="${col}" stroke-width="2"/><text x="${P}" y="${H-8}" fill="var(--mu)" font-size="11">${mo(x0)}</text><text x="${W-P}" y="${H-8}" fill="var(--mu)" font-size="11" text-anchor="end">${mo(x1)}</text><text x="${P}" y="14" fill="var(--mu)" font-size="11">high ${f0(y1)}</text><text x="${W-P}" y="14" fill="var(--mu)" font-size="11" text-anchor="end">low ${f0(y0)}</text></svg>`}
+function badge(v, kind) {
+  const na = v == null;
+  if (na) return '<span class="badge na">N/A</span>';
+  if (kind === 'pe') {
+    if (v < 20) return '<span class="badge pass">Buy &lt;20</span>';
+    if (v < 30) return '<span class="badge warn">Watch 20-30</span>';
+    return '<span class="badge fail">Avoid ≥30</span>';
+  }
+  if (kind === 'pb') {
+    if (v < 1.5) return '<span class="badge pass">Buy &lt;1.5</span>';
+    if (v < 2) return '<span class="badge warn">Watch 1.5-2</span>';
+    return '<span class="badge fail">Avoid ≥2</span>';
+  }
+  if (kind === 'de') { if (v < 1.5) return '<span class="badge pass">Pass &lt;1.5</span>'; if (v < 2) return '<span class="badge warn">Warn &lt;2</span>'; return '<span class="badge fail">Fail ≥2</span>'; }
+  if (kind === 'gte15') { if (v >= 15) return '<span class="badge pass">Pass ≥15</span>'; return '<span class="badge fail">Fail <15</span>'; }
+  if (kind === 'gte5') { if (v >= 5) return '<span class="badge pass">Pass ≥5</span>'; return '<span class="badge fail">Fail <5</span>'; }
+  if (kind === 'gte3cr') { if (v >= 3) return '<span class="badge pass">Pass ≥3Cr</span>'; return '<span class="badge fail">Fail <3Cr</span>'; }
+  if (kind === 'gte50') { if (v >= 50) return '<span class="badge pass">Pass ≥50%</span>'; return '<span class="badge fail">Fail <50%</span>'; }
+  return '<span class="badge na">N/A</span>';
+}
+function fmtPct(v) { return v == null ? '–' : v.toFixed(1) + '%'; }
+function fmtNum(v, d) { return v == null ? '–' : Number(v).toLocaleString('en-IN', { maximumFractionDigits: d || 2, minimumFractionDigits: d || 2 }); }
+function renderFundamentals(f) {
+  const s = $('score'), err = $('ferr'), src = $('fsrc');
+  if (f.error) { s.innerHTML = ''; err.textContent = f.error; src.textContent = ''; return; }
+  err.textContent = ''; src.textContent = 'Data from screener.in · fetched ' + new Date(f.fetchedAt).toLocaleString();
+  const isBank = (f.sector || '').toLowerCase().includes('bank');
+  const rows = [
+    ['P/E Ratio', fmtNum(f.pe, 2), 'pe', '< 20'],
+    ['D/E Ratio', fmtNum(f.de, 2), 'de', '< 1.5'],
+    ['ROE', fmtPct(f.roe), 'gte15', '> 15%'],
+    ['ROIC', fmtPct(f.roic), 'gte15', '> 15%'],
+    ['ROCE', fmtPct(f.roce), 'gte15', '> 15%'],
+    ['OPM', fmtPct(f.opm), 'gte15', '> 15%'],
+    ['Sales Growth 3Y', fmtPct(f.salesGrowth3Y), 'gte15', '> 15%'],
+    ['Interest Coverage', fmtNum(f.interestCoverage, 2), 'gte5', '> 5×'],
+    ['Market Cap', fmtNum(f.marketCap, 0), 'gte3cr', '> ₹3Cr'],
+    ['Promoter Holding', fmtPct(f.promoter), 'gte50', '> 50%'],
+  ];
+  // Price to Book only for Bank sector
+  if (isBank) {
+    rows.splice(1, 0, ['Price to Book', fmtNum(f.pb, 2), 'pb', '< 1.5']);
+  }
+  if (f.sector) src.textContent += ' · Sector: ' + f.sector;
+  s.innerHTML = rows.map(([lab, val, kind, target]) => `
+    <div class="item">
+      <div class="lab">${lab} <span class="m" style="float:right">${target}${isBank && kind === 'pb' ? ' (Bank)' : ''}</span></div>
+      <div class="val">${val}</div>
+      ${badge(f[kind], kind)}
+    </div>
+  `).join('');
+}
+async function load(sym,r){$('msg').textContent='Loading '+sym+'…';try{const j=await (await fetch('/api/research?symbol='+encodeURIComponent(sym)+'&range='+r)).json();if(j.error)throw new Error(j.error);
+ cur=j.symbol;range=r;$('msg').textContent='';$('out').style.display='';
+ const chg=j.price-j.prevClose,pc=j.prevClose?chg/j.prevClose*100:0,s=j.series,ret=s.length>1?(s[s.length-1].c/s[0].c-1)*100:null;
+ $('nm').textContent=(j.name||j.symbol)+' · '+(j.ticker||j.yahoo||'')+(j.source==='google'?' · Google Finance'+(j.delayMin?' (delayed ~'+j.delayMin+' min)':''):'');
+ $('kp').innerHTML=[['Price',f0(j.price),''],j.prevClose?['Day change',(chg>=0?'+':'')+f0(chg)+' ('+pc.toFixed(2)+'%)',cls(chg)]:null,j.dayLow?['Day range',f0(j.dayLow,1)+' – '+f0(j.dayHigh,1),'']:null,j.low52?['52-week range',f0(j.low52,0)+' – '+f0(j.high52,0),'']:null,j.marketCap?['Market cap','₹'+j.marketCap,'']:null,j.pe?['P/E ratio',f0(j.pe,2),'']:null,j.dividendYield!=null?['Dividend yield',j.dividendYield+'%','']:null,j.avgVolume?['Avg volume',j.avgVolume,'']:(j.volume!=null?['Volume',Number(j.volume).toLocaleString('en-IN'),'']:null)].filter(Boolean).map(([k,v,c])=>`<div class="c" style="margin:0"><div class="k">${k}</div><div class="v ${c}">${v}</div></div>`).join('');
+ $('rg').innerHTML=[['1mo','1M'],['6mo','6M'],['1y','1Y'],['5y','5Y']].map(([v,l])=>`<button class="b ${v===r?'on':''}" data-r="${v}">${l}</button>`).join('');
+ $('ch').innerHTML=s.length?chart(s):'<p class="m">Price history is not available'+(j.chartError?' ('+esc(j.chartError)+')':'')+'.</p>';$('rt').innerHTML=ret==null?'':'Return over this range: <b class="'+cls(ret)+'">'+(ret>=0?'+':'')+ret.toFixed(1)+'%</b>';
+try{const f=await(await fetch('/api/fundamentals?symbol='+encodeURIComponent(j.symbol))).json();renderFundamentals(f);}catch(e){$('ferr').textContent='Fundamentals unavailable: '+e.message;}
+ $('news').innerHTML=j.news.length?j.news.map(n=>`<div class="it"><a class="n" href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a><div class="m">${esc(n.source||'')} ${n.date?'· '+esc(n.date.slice(0,22)):''}</div></div>`).join(''):'<p class="m">No news found.</p>';
+ const h=state&&state.hold.find(x=>x.s.replace(/^[A-Z]+:/,'').toUpperCase()===j.symbol);
+ if(h){const inv=h.q*h.p,val=h.q*j.price,tot=state.hold.reduce((a,x)=>a+x.q*x.c,0);$('pos').style.display='';$('pos').innerHTML=`<div class="k">Your position</div><div class="g" style="margin-top:8px">${[['Quantity',f0(h.q,2)],['Average cost','₹'+f0(h.p)],['Invested',f(inv)],['Value now',f(val)],['P&L',(val>=inv?'+':'')+f(val-inv)+' ('+(inv?((val/inv-1)*100).toFixed(1):'–')+'%)'],['Share of portfolio',(val/tot*100).toFixed(1)+'%']].map(([k,v])=>`<div><div class="k">${k}</div><div class="v" style="font-size:17px">${v}</div></div>`).join('')}</div>`}else $('pos').style.display='none';
+ const n=await (await fetch('/api/notes?symbol='+encodeURIComponent(j.symbol))).json();$('nt').value=n.text||'';$('ns').textContent='';}catch(e){$('msg').textContent='Could not load: '+e.message}}
+$('f').onsubmit=e=>{e.preventDefault();load($('sym').value.trim(),'1y')};
+$('rg').onclick=e=>{const r=e.target.dataset.r;if(r)load(cur,r)};
+let tm;$('nt').oninput=()=>{clearTimeout(tm);$('ns').textContent='Saving…';tm=setTimeout(async()=>{await fetch('/api/notes?symbol='+encodeURIComponent(cur),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:$('nt').value})});$('ns').textContent='Saved'},700)};
+const q=new URLSearchParams(location.search).get('symbol');if(q){$('sym').value=q;load(q,'1y')}
+</script></body></html>
